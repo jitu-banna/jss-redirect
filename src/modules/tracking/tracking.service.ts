@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { getEnv } from '../../config/env.js';
 import { AppError } from '../../lib/errors/app-error.js';
 import { ErrorCode } from '../../lib/errors/error-codes.js';
+import { sendClickAlert } from '../../lib/telegram.js';
 import { generateOpaqueToken, hashOpaqueToken } from '../../lib/token.js';
 import {
   findCampaignById,
@@ -25,6 +26,8 @@ import type {
   CreateTrackingTokenInput,
   RecordClickInput,
 } from './tracking.types.js';
+
+const TELEGRAM_COOLDOWN_MS = 2 * 60 * 1000;
 
 export async function createCampaign(input: CreateCampaignInput) {
   const existing = await findCampaignBySlug(input.slug);
@@ -283,21 +286,40 @@ export async function recordClick(input: RecordClickInput): Promise<void> {
     ? candidate
     : null;
 
+  const previousUsedAt = tokenRecord?.lastUsedAt ?? null;
+  const isAutomated = isLikelyAutomated(input.userAgent);
+  const isWithinCooldown =
+    previousUsedAt !== null && now.getTime() - previousUsedAt.getTime() < TELEGRAM_COOLDOWN_MS;
+
   if (tokenRecord) {
     await updateTokenLastUsedAt(tokenRecord.id, now);
   }
 
-  await insertClickEvent({
-    destinationKey: input.destinationKey,
-    campaignId: input.campaignId ?? tokenRecord?.campaignId ?? null,
-    redirectLinkId: input.redirectLinkId ?? null,
-    trackingTokenId: tokenRecord?.id ?? null,
-    recipientRef: tokenRecord?.recipientRef ?? null,
-    requestId: input.requestId,
-    userAgent: input.userAgent?.slice(0, 500) ?? null,
-    referrerOrigin: getReferrerOrigin(input.referrer),
-    isAutomated: isLikelyAutomated(input.userAgent),
-  });
+  const shouldNotifyTelegram = !isAutomated && !isWithinCooldown;
+
+  await Promise.all([
+    insertClickEvent({
+      destinationKey: input.destinationKey,
+      campaignId: input.campaignId ?? tokenRecord?.campaignId ?? null,
+      redirectLinkId: input.redirectLinkId ?? null,
+      trackingTokenId: tokenRecord?.id ?? null,
+      recipientRef: tokenRecord?.recipientRef ?? null,
+      requestId: input.requestId,
+      userAgent: input.userAgent?.slice(0, 500) ?? null,
+      referrerOrigin: getReferrerOrigin(input.referrer),
+      isAutomated,
+    }),
+    shouldNotifyTelegram
+      ? sendClickAlert({
+          recipientRef: tokenRecord?.recipientRef ?? null,
+          destinationKey: input.destinationKey,
+          linkLabel: input.linkLabel ?? null,
+          isFirstClick: previousUsedAt === null,
+          clickedAt: now,
+          requestId: input.requestId,
+        })
+      : Promise.resolve(),
+  ]);
 }
 
 export async function revokeToken(tokenId: string) {

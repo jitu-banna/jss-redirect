@@ -50,6 +50,9 @@ const envSchema = z.object({
     .int({ message: 'Must be an integer' })
     .min(1, { message: 'Must be >= 1' })
     .max(10000, { message: 'Must be <= 10000' }),
+
+  TELEGRAM_BOT_TOKEN: z.string().trim().optional(),
+  TELEGRAM_CHAT_ID: z.string().trim().optional(),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

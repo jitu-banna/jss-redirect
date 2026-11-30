@@ -26,6 +26,7 @@ export type BulkTrackingLinkInput = {
 
 export type RecordClickInput = {
   destinationKey: string;
+  linkLabel?: string | null;
   trackingToken?: string;
   campaignId?: string | null;
   redirectLinkId?: string | null;

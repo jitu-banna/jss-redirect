@@ -13,10 +13,12 @@ async function recordClickWithoutBlockingRedirect(
   trackingToken: string | undefined,
   campaignId: string | null = null,
   redirectLinkId: string | null = null,
+  linkLabel: string | null = null,
 ): Promise<void> {
   try {
     await recordClick({
       destinationKey,
+      linkLabel,
       ...(trackingToken ? { trackingToken } : {}),
       campaignId,
       redirectLinkId,
@@ -38,7 +40,14 @@ export function fixedRedirectHandler(destinationKey: DestinationKey) {
     const trackingToken = c.req.query('cid');
     const destination = getFixedDestination(destinationKey);
 
-    await recordClickWithoutBlockingRedirect(c, destinationKey, trackingToken);
+    await recordClickWithoutBlockingRedirect(
+      c,
+      destinationKey,
+      trackingToken,
+      null,
+      null,
+      destination.label,
+    );
     c.header('Cache-Control', 'no-store');
     return c.redirect(destination.url, 302);
   };
@@ -59,6 +68,7 @@ export async function dynamicRedirectHandler(c: Context<AppEnv>) {
     trackingToken,
     resolved.campaignId,
     resolved.id,
+    resolved.label ?? null,
   );
 
   c.header('Cache-Control', 'no-store');
